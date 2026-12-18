@@ -354,7 +354,7 @@ $('#toDrill').onclick = () => { stage('drill'); setClock('2ar · you', '0:20', $
 const DRILL = 'Extend pandemics. They never answered early testing, so it is conceded. One outbreak kills millions in months. Their recession is a dip; ours is a body count. Even if you buy the DA, a tax hike is a choice, and the plan can fund itself with savings on admin costs. Weigh it. Probability, magnitude, timeframe. We win all three. Vote aff.';
 const TIPS = {
   normal: 'breathing: breathe from your stomach, at commas and periods, and before every tag. a mid-sentence breath counts as a gasp and cuts the judge\'s flow in half.',
-  pen: 'pen drill: put a pen sideways in your teeth and read it anyway. hit every consonant. it makes your tongue and lips work twice as hard, so when the pen comes out you sound way clearer. costs more air too.',
+  pen: 'pen drill: put a pen sideways in your teeth and read it anyway. hit every consonant and stay loud. it makes your tongue and lips work twice as hard, so when the pen comes out you sound way clearer. costs more air too.',
   back: 'backwards: the card is reversed word by word. you can\'t lean on meaning to guess the next word, so you have to actually say each one. great for clarity at speed.',
 };
 const D = { mode: 'normal', words: [], spans: [], pos: 0, shown: 0, air: 100, breathing: false, running: false, left: 20, last: 0, clean: 0, gasp: 0, lost: 0, said: 0, raf: 0 };
@@ -421,7 +421,7 @@ function dEnd() {
   const lines = [`<b>${D.said}</b> words the judge heard (${wpm} wpm real), <b>${D.lost}</b> lost to no air.`, `breaths: <b>${D.clean}</b> clean, <b>${D.gasp}</b> gasps.`];
   if (D.lost > 5) lines.push('you ran dry. breathe earlier, at every period, before you need it.');
   else if (D.gasp > D.clean) lines.push('you breathed mid-sentence a lot. plan breaths at punctuation.');
-  else lines.push('clean. now bump the speed and do it again.');
+  else lines.push('clean. bump it 10 wpm, but only if every word still lands. enunciation first.');
   $('#dres').innerHTML = lines.join('<br>'); $('#dres').hidden = false;
 }
 $('#toLay').onclick = () => { D.running = false; stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
