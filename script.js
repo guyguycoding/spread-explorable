@@ -259,11 +259,37 @@ function inkPad(host, row, col, onStroke) { // onStroke(stroke, phase) — null 
     INK.push(cur); add(e); onStroke(cur, 'down');
   });
   cv.addEventListener('pointermove', e => { if (!cur) return; const evs = e.getCoalescedEvents?.(); (evs && evs.length ? evs : [e]).forEach(add); });
-  const up = () => { if (!cur) return; const s = cur; cur = null; onStroke(s, 'up'); };
+  const up = () => {
+    if (!cur) return; const s = cur; cur = null;
+    const xs = s.pts.map(p => p[0]), ys = s.pts.map(p => p[1]);
+    if (Math.max(...xs) - Math.min(...xs) < 5 && Math.max(...ys) - Math.min(...ys) < 5) { // a click: type instead
+      INK.splice(INK.indexOf(s), 1); redraw(cv); return typeIn(host, row, col, onStroke);
+    }
+    onStroke(s, 'up');
+  };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   return cv;
 }
 addEventListener('resize', () => $$('canvas.ink').forEach(fit));
+// no pen or touchscreen? click a cell and type. laptop flowers do this in excel.
+const TYPED = [];
+function addTyped(host, text, col) {
+  const d = document.createElement('div'); d.className = 'typed';
+  d.style.color = col === 'prac' ? '#1b1b1b' : inkColor(col); d.textContent = text;
+  host.appendChild(d);
+}
+function typeIn(host, row, col, cb) {
+  const old = host.querySelector('input.tin'); if (old) return old.focus();
+  const inp = Object.assign(document.createElement('input'), { className: 'tin', placeholder: 'type, then enter', autocomplete: 'off', spellcheck: false });
+  host.appendChild(inp); inp.focus();
+  let started = false;
+  inp.addEventListener('input', () => { if (!started) { started = true; cb({ row, col }, 'type'); } });
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') inp.blur(); });
+  inp.addEventListener('blur', () => {
+    const v = inp.value.trim(); inp.remove();
+    if (v) { TYPED.push({ row, col, text: v }); addTyped(host, v, col); }
+  });
+}
 
 // ---------- practice ----------
 const PRAC = [
@@ -286,11 +312,12 @@ function practice() {
     breaks.add(P.words.length);
     words(c.card).forEach(w => { P.words.push(w); P.tagOf.push(-1); });
   });
-  const pad = $('#ppad'); pad.querySelector('canvas')?.remove();
+  const pad = $('#ppad'); pad.querySelectorAll('canvas,.typed,.tin').forEach(x => x.remove());
   for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col === 'prac') INK.splice(i, 1);
   inkPad(pad, 'prac', 'prac', (s, ph) => {
-    if (ph !== 'down') return;
-    if (P.live >= 0) { if (!P.got.has(P.live)) { P.got.add(P.live); $('#pfb').textContent = 'got it. that was the tag.'; box.querySelectorAll('.t')[P.live]?.classList.add('flowed'); } }
+    if (ph === 'down') { s.cand = P.live; return; }
+    const was = s.cand ?? P.live;
+    if (was >= 0) { if (!P.got.has(was)) { P.got.add(was); $('#pfb').textContent = 'got it. that was the tag.'; box.querySelectorAll('.t')[was]?.classList.add('flowed'); } }
     else if (P.r?.live) $('#pfb').textContent = 'that\'s the evidence. wait for the next beat of silence.';
   });
   requestAnimationFrame(() => fit(pad.querySelector('canvas')));
@@ -336,6 +363,7 @@ function buildFlow(el, live) {
       c.className = 'cell'; c.dataset.row = r; c.dataset.col = s.k;
       el.appendChild(c);
       inkPad(c, r, s.k, live ? (st, ph) => inked(st, ph) : null);
+      TYPED.filter(t => t.row === r && t.col === s.k).forEach(t => addTyped(c, t.text, s.k));
     });
   });
   requestAnimationFrame(() => el.querySelectorAll('canvas.ink').forEach(fit));
@@ -348,9 +376,11 @@ function note(el, seg, cls = '') {
   return d;
 }
 // ink in a row while that row's tag is still live = you flowed it
-function inked(s) {
+function inked(s, ph) {
   if (!R.running || s.col !== SPEECHES[R.i].k) return;
-  const tg = R.tags.find(t => t.state === 'live' && rowsOf(t.seg).includes(s.row));
+  const live = () => R.tags.find(t => t.state === 'live' && rowsOf(t.seg).includes(s.row));
+  if (ph === 'down') { s.cand = live(); return; } // counts from the moment the pen lands
+  const tg = s.cand || live();
   if (tg) flow(tg);
 }
 
@@ -361,6 +391,7 @@ const flowEl = $('#flow'), stream = $('#stream'), ov = $('#overlay');
 function resetRound() {
   R.rd?.stop(); clearInterval(R.cd);
   for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col !== 'prac') INK.splice(i, 1);
+  TYPED.length = 0;
   Object.assign(R, { i: 0, flowed: new Set(), prep: 20, running: false, real: {}, redo: false });
   buildFlow(flowEl, true);
 }
@@ -384,7 +415,7 @@ function prepare(i) {
   st.setProperty('--cs', L.cs + 'px'); st.setProperty('--cop', L.cop); st.setProperty('--cblur', L.cblur + 'px'); st.setProperty('--clh', L.clh);
   $('#pside').textContent = sp.side; $('#pside').className = sp.side;
   $('#pname').textContent = sp.k.toUpperCase() + ' · ' + sp.who;
-  $('#phint').textContent = 'write each tag in its row';
+  $('#phint').textContent = 'write each tag in its row, or click a cell and type';
   $$('#flow .hd').forEach(h => h.classList.toggle('live', h.dataset.col === sp.k));
   $$('#flow .cell').forEach(c => c.classList.toggle('col-live', c.dataset.col === sp.k));
   setOrder(sp.k);
@@ -465,7 +496,7 @@ function expire(at) { R.tags.forEach(tg => { if (tg.state === 'live' && at - tg.
 function gone(tg) { tg.state = 'gone'; tg.el.classList.add('gone'); }
 
 function flow(tg) {
-  if (!tg || tg.state !== 'live') return;
+  if (!tg || tg.state === 'flowed' || tg.state === 'wait') return;
   tg.state = 'flowed'; tg.el.classList.add('flowed');
   R.flowed.add(tg.seg.id);
 }
@@ -494,7 +525,7 @@ function endSpeech() {
   }
 }
 
-const hasInk = (row, col) => INK.some(s => s.row === row && s.col === col);
+const hasInk = (row, col) => INK.some(s => s.row === row && s.col === col) || TYPED.some(t => t.row === row && t.col === col);
 function markEmpty() { // empty 2AC cell next to a written-on 1NC cell = looks like a drop
   ROWS.forEach(([r]) => {
     if (hasInk(r, '1nc') && !hasInk(r, '2ac')) cell(flowEl, r, '2ac').classList.add('empty-q');
@@ -652,6 +683,7 @@ $('#hear').onclick = () => { ACTIVE?.stop(); play('take'); };
 $('#redoGo').onclick = () => {
   D.running = false; unlock();
   for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col === '2nr') INK.splice(i, 1);
+  for (let i = TYPED.length - 1; i >= 0; i--) if (TYPED[i].col === '2nr') TYPED.splice(i, 1);
   SPEECHES[3].segs.forEach(g => R.flowed.delete(g.id));
   stage('round'); R.redo = true;
   buildFlow(flowEl, true);
