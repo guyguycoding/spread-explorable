@@ -8,6 +8,6 @@ live: https://spread-explorable.vercel.app
 
 plain html, css and js. no build step. open `index.html`.
 
-the cards in the round are written for the demo and aren't real evidence.
+the topic and cards in the round are made up for the demo.
 
 MIT, Lakshya Khandelwal.

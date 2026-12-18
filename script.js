@@ -3,60 +3,61 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
 const ROWS = [
-  ['plan', 'plan'], ['adv1', 'adv 1 · debt'], ['adv2', 'adv 2 · pandemics'],
-  ['da', 'taxes DA'], ['cp', 'counterplan'], ['k', 'cap K'],
+  ['plan', 'plan'], ['adv1', 'adv 1 · burnout'], ['adv2', 'adv 2 · teachers'],
+  ['da', 'childcare DA'], ['cp', 'counterplan'], ['k', 'grind K'],
 ];
 
 // cards are written for this demo. not real evidence.
 const SPEECHES = [
   { k: '1ac', side: 'aff', wpm: 160, real: '8:00', who: 'first affirmative constructive',
-    hint: 'the aff reads its case. this is about normal talking speed. warm up: tap each bold tag to flow it.',
+    hint: 'the aff reads its case. this is about normal talking speed. warm up: the first line of each card is the tag. tap it to flow it.',
     segs: [
-      { id: 'a1', row: 'plan', short: 'Plan: single payer', tag: 'Plan: the United States should adopt single payer health care.',
-        card: 'One public plan covers everyone. No premiums, no deductibles, no network maze. You go to the doctor and the bill goes to one payer instead of to you.' },
-      { id: 'a2', row: 'adv1', short: 'Adv 1: med debt', tag: 'Advantage one: medical debt is crushing families.',
-        card: 'People owe money for care they needed to stay alive. The debt follows them for years, wrecks their credit, and makes them skip the next visit. Single payer takes the bill out of the exam room.' },
-      { id: 'a3', row: 'adv2', short: 'Adv 2: pandemics', tag: 'Advantage two: universal coverage catches pandemics early.',
-        card: 'When people are scared of the bill they stay home sick. Outbreaks spread in that gap. If everyone is covered, people get tested on day one and the curve breaks before it starts.' },
+      { id: 'a1', row: 'plan', short: 'Plan: 4-day week', tag: 'Plan: the United States should adopt a four-day school week.',
+        card: 'Schools run Monday to Thursday with slightly longer days. Fridays are off for every student in the country. Same hours of learning, one more day to breathe.' },
+      { id: 'a2', row: 'adv1', short: 'Adv 1: burnout', tag: 'Advantage one: student burnout is out of control.',
+        card: 'Students stack homework, practice and jobs into five straight days. Sleep goes first, then grades, then mental health. A real third day of rest gives the whole system slack.' },
+      { id: 'a3', row: 'adv2', short: 'Adv 2: teachers stay', tag: 'Advantage two: a four-day week keeps teachers from quitting.',
+        card: 'Teachers are leaving faster than schools can hire. Districts that moved to four days used it as the perk that kept staff. Good teachers in the room move learning more than anything else.' },
     ] },
   { k: '1nc', side: 'neg', wpm: 260, real: '8:00', who: 'first negative constructive',
     hint: 'the neg makes as many arguments as it can. count them. every one needs an answer later.',
     segs: [
-      { id: 'n1', row: 'da', short: 'DA: huge tax hike', tag: 'Taxes DA: single payer needs a massive tax hike.',
-        card: 'Paying for everyone means trillions in new federal spending every year. That money comes from payroll and income taxes, and the hike reaches the middle class too. Every serious costing of a national plan lands on the same answer: taxes go way up.' },
-      { id: 'n2', row: 'da', short: '→ recession', tag: 'Tax hikes tank the economy into a recession.',
-        card: 'Businesses cut hiring when labor costs more. Families cut spending when paychecks shrink. In a fragile economy that shock tips into recession, and recessions kill through lost jobs and lost insurance.' },
-      { id: 'n3', row: 'cp', short: 'CP: public option', tag: 'Counterplan: a public option solves debt without the tax hike.',
-        card: 'Let anyone buy into a public plan and keep private insurance around. Debt falls because cheap coverage exists, and there is no giant tax hike because the program is opt in.' },
-      { id: 'n4', row: 'k', short: 'K: patches capitalism', tag: 'Capitalism K: single payer patches capitalism and keeps it alive.',
-        card: 'Reforms like the plan make the system feel fair enough that nobody questions it. Health stays a product. Reject the aff and think about care outside the market.' },
-      { id: 'n5', row: 'adv1', short: 'debt ≠ solved', tag: 'Case: debt comes from gaps the plan does not fix.',
-        card: 'People also go into debt from lost wages, travel, and care that public plans still refuse to cover. Coverage alone leaves medical debt standing.' },
+      { id: 'n1', row: 'da', short: 'DA: childcare costs', tag: 'Childcare DA: a free Friday means parents pay for childcare.',
+        card: 'Kids still need somewhere to be on Friday. Working parents either pay for care or miss work. Low income families get hit the hardest, and they can least afford it.' },
+      { id: 'n2', row: 'da', short: '→ recession', tag: 'Missed work tanks the economy into a recession.',
+        card: 'Millions of parents cutting hours every Friday is a huge hit to output. Businesses lose workers every week. In a fragile economy that shock tips into recession, and recessions wreck families.' },
+      { id: 'n3', row: 'cp', short: 'CP: later start', tag: 'Counterplan: later start times solve burnout without losing a day.',
+        card: 'Start high school at nine. Teens get the sleep they need every day, and parents keep five days of school. It captures the best aff advantage with none of the childcare mess.' },
+      { id: 'n4', row: 'k', short: 'K: grind', tag: 'Grind K: the aff treats rest as fuel for more work.',
+        card: 'The plan only values a free day because it makes students more productive the other four. Rest stays a tool for output. Reject the aff and treat rest as worth something on its own.' },
+      { id: 'n5', row: 'adv1', short: 'longer days = burnout', tag: 'Case: longer school days just move the burnout around.',
+        card: 'Cramming five days of class into four means longer, more exhausting days. Students trade one free Friday for four days that end later. The stress just moves.' },
     ] },
   { k: '2ac', side: 'aff', wpm: 310, real: '8:00', who: 'second affirmative constructive',
     hint: 'the aff has to answer all five. watch which row stays empty.',
     segs: [
-      { id: 'r1', row: 'adv1', short: 'plan ends deductibles', tag: 'Extend the plan: it ends deductibles, so it solves debt.',
-        card: 'Their case answer assumes cost sharing. Our plan has none. No premiums, no deductibles, no surprise bills. That is the core of medical debt and we solve it.' },
-      { id: 'r2', row: 'cp', short: 'Perm: do both', tag: 'Perm: do both. Public option plus single payer.',
-        card: 'If the public option is good it works fine inside a single payer world. The counterplan has to compete with the plan, and this one does not.' },
-      { id: 'r3', row: 'k', short: 'perm / cap good', tag: 'Perm on the K, and capitalism is good anyway.',
-        card: 'We can fix health care now and still critique the market later. Markets pulled billions out of poverty, and the alternative offers no path to helping a sick person today.' },
-      { id: 'r4', row: 'adv2', short: 'pandemics outweigh', tag: 'Pandemics outweigh: one outbreak kills more than all their impacts.',
-        card: 'A pandemic can kill millions in months. Universal coverage is the only thing in this round that catches it early, so even a small risk of our advantage outweighs.' },
+      { id: 'r1', row: 'adv1', short: 'rest day > long days', tag: 'Extend burnout: a full rest day beats four slightly longer days.',
+        card: 'Their case answer counts minutes. Burnout comes from never getting a break. One full day off resets sleep and stress in a way an extra forty minutes never can.' },
+      { id: 'r2', row: 'cp', short: 'Perm: do both', tag: 'Perm: do both. Later start times plus a four-day week.',
+        card: 'Later start times work fine inside a four-day week. The counterplan has to compete with the plan, and this one does not.' },
+      { id: 'r3', row: 'k', short: 'perm / rest good', tag: 'Perm on the K, and rest that helps you work is still good.',
+        card: 'We can give students a day off now and still question the grind later. The alternative offers no path to helping a burnt out kid this year.' },
+      { id: 'r4', row: 'adv2', short: 'teachers outweigh', tag: 'Teachers outweigh: a school with no teachers teaches no one.',
+        card: 'Every other impact in this round depends on kids learning. Without teachers nothing else works, so even a small risk of our advantage outweighs.' },
     ] },
   { k: '2nr', side: 'neg', wpm: 350, real: '5:00', who: 'second negative rebuttal',
     hint: 'last neg speech. they go for whatever the aff dropped.',
     segs: [
-      { id: 'x1', row: 'cp', short: 'kick CP + K', tag: 'Kick the counterplan and the K. The round is the Taxes DA.',
+      { id: 'x1', row: 'cp', short: 'kick CP + K', tag: 'Kick the counterplan and the K. The round is the childcare DA.',
         card: 'We are going for one thing. Everything else is gone. Look at your flow on the disadvantage.' },
-      { id: 'x2', row: 'da', short: 'DA DROPPED. extend', tag: 'The 2AC dropped the Taxes DA. Dropped arguments are true.',
-        card: 'There is not one answer on the tax hike and not one answer on recession. They had a whole speech and said nothing. So the plan raises taxes and causes a recession, full stop.' },
+      { id: 'x2', row: 'da', short: 'DA DROPPED. extend', tag: 'The 2AC dropped the childcare DA. Dropped arguments are true.',
+        card: 'There is not one answer on childcare and not one answer on recession. They had a whole speech and said nothing. So the plan forces parents out of work and causes a recession, full stop.' },
       { id: 'x3', row: 'da', short: 'recession > case', tag: 'Recession outweighs: it is certain, and it hits everyone.',
-        card: 'Their pandemic advantage is a maybe. Our recession is conceded, so it is a hundred percent. A certain recession that costs jobs and coverage outweighs a risk of some future outbreak, and it turns their debt advantage too.' },
+        card: 'Their teacher advantage is a maybe. Our recession is conceded, so it is a hundred percent. A certain recession that costs parents their jobs outweighs a risk of teacher shortages, and it turns their burnout advantage too.' },
     ] },
 ];
 const ALL = SPEECHES.flatMap(s => s.segs.map(g => ({ ...g, side: s.side, sp: s.k })));
+const CLIP = Object.fromEntries(ALL.map((g, i) => [g.id, 't' + (i + 1)]));
 const LOOK = [ // how the page itself speeds up, per speech
   { cs: 21, cop: 1, cblur: 0, clh: 1.6 },
   { cs: 18, cop: .82, cblur: 0, clh: 1.42 },
@@ -67,6 +68,16 @@ const GRACE = 22; // words after a tag ends before it's gone
 
 // ---------- shared bits ----------
 let sound = true;
+// Lakshya's cloned voice (Fish Audio). t1..t15 = the tags in speech order.
+let clip = null;
+function play(name, rate = 1) {
+  if (!sound) return;
+  if (clip) clip.pause();
+  clip = new Audio('audio/' + name + '.mp3');
+  clip.preservesPitch = true;
+  clip.playbackRate = Math.max(1, Math.min(2.5, rate));
+  clip.play().catch(() => {});
+}
 function say(text, rate = 1) {
   if (!sound || !('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
@@ -92,7 +103,7 @@ function setOrder(k) {
 }
 function setClock(who, t, wpm) { $('#who').textContent = who; $('#timer').textContent = t; $('#wpm').textContent = wpm; }
 
-$('#sound').onclick = e => { sound = !sound; e.currentTarget.setAttribute('aria-pressed', sound); if (!sound) speechSynthesis?.cancel(); };
+$('#sound').onclick = e => { sound = !sound; e.currentTarget.setAttribute('aria-pressed', sound); if (!sound && clip) clip.pause(); };
 
 // ---------- flow grid ----------
 function buildFlow(el) {
@@ -150,7 +161,7 @@ function prepare(i) {
   st.setProperty('--cs', L.cs + 'px'); st.setProperty('--cop', L.cop); st.setProperty('--cblur', L.cblur + 'px'); st.setProperty('--clh', L.clh);
   $('#pside').textContent = sp.side; $('#pside').className = sp.side;
   $('#pname').textContent = sp.k.toUpperCase() + ' · ' + sp.who;
-  $('#phint').textContent = 'tap bold tags to flow · space/F';
+  $('#phint').textContent = 'tap a tag to flow it · space/F';
   $$('#flow .hd').forEach(h => h.classList.toggle('live', h.dataset.col === sp.k));
   $$('#flow .cell').forEach(c => c.classList.toggle('col-live', c.dataset.col === sp.k));
   setOrder(sp.k);
@@ -229,9 +240,10 @@ function show(i) {
       tg.el.onclick = () => flow(tg);
       tg.el.setAttribute('aria-label', 'flow: ' + tg.seg.tag);
       stream.appendChild(tg.el);
-      say(tg.seg.tag, SPEECHES[R.i].wpm / 150);
+      play(CLIP[tg.seg.id], SPEECHES[R.i].wpm / 140);
     }
-    tg.el.textContent += (i === tg.start ? '' : ' ') + w.w;
+    if (i !== tg.start) tg.el.append(' ');
+    tg.el.appendChild(Object.assign(document.createElement('span'), { className: 'w now', textContent: w.w }));
   } else {
     const s = document.createElement('span'); s.className = 'w now'; s.textContent = w.w;
     stream.appendChild(s);
@@ -257,7 +269,7 @@ function endSpeech() {
   R.running = false; cancelAnimationFrame(R.raf);
   R.tags.forEach(tg => tg.state === 'live' && gone(tg));
   $('#clear').disabled = true; $('#timer').classList.remove('low');
-  speechSynthesis?.cancel();
+  play('time');
   if (SPEECHES[R.i].k === '2ac') markEmpty();
   if (R.i < SPEECHES.length - 1) intro(R.i + 1, true);
   else {
@@ -296,7 +308,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('#start').onclick = () => { resetRound(); stage('round'); intro(0, false); };
-$('#home').onclick = e => { e.preventDefault(); R.running = false; cancelAnimationFrame(R.raf); clearInterval(R.cd); speechSynthesis?.cancel(); stage('cover'); setOrder(''); setClock('pre-round', '0:00', '— wpm'); };
+$('#home').onclick = e => { e.preventDefault(); R.running = false; cancelAnimationFrame(R.raf); clearInterval(R.cd); if (clip) clip.pause(); stage('cover'); setOrder(''); setClock('pre-round', '0:00', '— wpm'); };
 
 // ---------- ballot ----------
 function ballot() {
@@ -306,9 +318,9 @@ function ballot() {
   const da1 = f.has('n1') || f.has('n2');
   const ext = f.has('x2') || f.has('x3');
   let neg = false, why;
-  if (!da1) why = `on your flow the taxes DA shows up for the first time in the 2NR. you can't vote on a brand new argument in the last rebuttal, so it's out. the aff's case is the only offense left.`;
+  if (!da1) why = `on your flow the childcare DA shows up for the first time in the 2NR. you can't vote on a brand new argument in the last rebuttal, so it's out. the aff's case is the only offense left.`;
   else if (!ext) why = `the DA is in your 1NC column, but you never caught the 2NR going for it. an argument that isn't extended is out of the round.`;
-  else { neg = true; why = `1NC read a taxes DA. look at the 2AC column on that row: empty. the 2NR extended it. dropped arguments are true, so the plan causes a recession, and a certain recession outweighs a maybe-pandemic.`; }
+  else { neg = true; why = `1NC read a childcare DA. look at the 2AC column on that row: empty. the 2NR extended it. dropped arguments are true, so the plan causes a recession, and a certain recession outweighs a maybe teacher shortage.`; }
   $('#verdict').innerHTML = `you vote <span class="${neg ? 'negc' : 'affc'}">${neg ? 'neg' : 'aff'}</span>.`;
   let extra = '';
   if (f.has('n3') && !f.has('r2')) extra += `<p>you also missed the perm, so on your flow the counterplan looked dropped too. lucky the neg kicked it.</p>`;
@@ -351,7 +363,7 @@ $('#neg').oninput = arms; $('#aff').oninput = arms;
 $('#toDrill').onclick = () => { stage('drill'); setClock('2ar · you', '0:20', $('#dw').value + ' wpm'); dSetup(); };
 
 // ---------- drill ----------
-const DRILL = 'Extend pandemics. They never answered early testing, so it is conceded. One outbreak kills millions in months. Their recession is a dip; ours is a body count. Even if you buy the DA, a tax hike is a choice, and the plan can fund itself with savings on admin costs. Weigh it. Probability, magnitude, timeframe. We win all three. Vote aff.';
+const DRILL = 'Extend teachers. They never answered retention, so it is conceded. A school with no teachers teaches no one. Their recession is a guess; ours is a generation of kids. Even if you buy the DA, districts already run Friday programs, so parents are covered. Weigh it. Probability, magnitude, timeframe. We win all three. Vote aff.';
 const TIPS = {
   normal: 'breathing: breathe from your stomach, at commas and periods, and before every tag. a mid-sentence breath counts as a gasp and cuts the judge\'s flow in half.',
   pen: 'pen drill: put a pen sideways in your teeth and read it anyway. hit every consonant and stay loud. it makes your tongue and lips work twice as hard, so when the pen comes out you sound way clearer. costs more air too.',
@@ -424,6 +436,7 @@ function dEnd() {
   else lines.push('clean. bump it 10 wpm, but only if every word still lands. enunciation first.');
   $('#dres').innerHTML = lines.join('<br>'); $('#dres').hidden = false;
 }
+$('#hear').onclick = () => play('take');
 $('#toLay').onclick = () => { D.running = false; stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
 
 // ---------- lay judge ----------

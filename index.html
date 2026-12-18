@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@500;700&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body data-speed="0">
 <header id="bar">
@@ -35,7 +35,7 @@
     <p class="lede">why policy debaters talk at <mark>350 words a minute</mark>, and how they do it.</p>
     <div class="cover-body">
       <p>normal talking is around 150 words a minute. in policy debate people go 300, 400, faster. it sounds insane. it's a strategy.</p>
-      <p>you're about to judge a round. tap the <b class="tagdemo">bold tags</b> as they fly past to write them on your flow. you only get to vote on what you wrote down.</p>
+      <p>you're about to judge a round. tap each <b class="tagdemo">tag</b> (the one-line claim before every card) as it flies past to write them on your flow. you only get to vote on what you wrote down.</p>
     </div>
     <button class="go" id="start">start the round →</button>
     <p class="fine">keys: <kbd>space</kbd> or <kbd>F</kbd> flows the newest tag.</p>
@@ -83,7 +83,7 @@
     <h2>how to spread</h2>
     <div class="ballot-card take"><p class="kicker">real talk first</p>
       <p class="hand">policy is a fun style of debate. but if you start spreading too early, you build bad habits that stick for your whole career. enunciation beats speed 100x. to spread at all you have to be enunciating a ton and talking loud. so get that down first, then go fast.</p>
-      <p class="fine">— lakshya</p></div>
+      <p class="fine">— lakshya <button id="hear">▶ hear it from me</button></p></div>
     <p>read it out loud, and loud. the highlighter is your mouth. the meter is your lungs. <b>hold space</b> (or the button) to breathe. breathe at punctuation. a mid-sentence breath is a gasp. run dry and the judge loses words.</p>
     <div class="modes" role="radiogroup" aria-label="Drill">
       <button data-m="normal" aria-pressed="true">breathing</button>
@@ -113,7 +113,7 @@
     <div class="slowread" id="slow"></div>
     <button id="slowgo">play the 2NR at 350 wpm</button>
     <div class="ballot-card hand" id="layballot" hidden>
-      <p>"honestly couldn't follow the negative. they talked so fast i stopped writing. the affirmative said their plan helps people with medical bills and i understood that."</p>
+      <p>"honestly couldn't follow the negative. they talked so fast i stopped writing. the affirmative said kids get a day off to rest and i understood that."</p>
       <p><b>decision: aff.</b></p>
     </div>
     <p id="split" hidden>a flow judge votes neg. the lay judge votes aff. <b>same speeches.</b></p>
@@ -146,9 +146,9 @@
 </main>
 
 <footer>
-  <p>made by lakshya khandelwal for <a href="https://explorables.hackclub.com">hack club explorables</a>. the cards in this round are written for the demo and aren't real evidence.</p>
+  <p>made by lakshya khandelwal for <a href="https://explorables.hackclub.com">hack club explorables</a>. the topic and cards in this round are made up for the demo.</p>
   <p>speed numbers: <a href="https://en.wikipedia.org/wiki/Spreading_(debate)">spreading (debate), wikipedia</a> · <a href="https://modeldiplomat.com/learn/glossary/speed-reading-in-debate">speed reading in debate, model diplomat</a> · <a href="https://github.com/guyguycoding/spread-explorable">source</a> · MIT</p>
 </footer>
-<script src="script.js"></script>
+<script src="script.js?v=5"></script>
 </body>
 </html>
