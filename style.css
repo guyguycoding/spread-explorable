@@ -166,6 +166,10 @@ input[type=range]{display:block;width:100%;accent-color:var(--ink);margin-top:6p
 .breathe{user-select:none;-webkit-user-select:none}
 .breathe.on{background:var(--aff);color:#fff;border-color:var(--aff)}
 #dclock{font:700 26px var(--mono);margin-left:auto}
+#dmic[aria-pressed=true]{background:var(--neg);color:#fff;border-color:var(--neg)}
+.microw{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:700 12px var(--mono)}
+.microw .lvl{flex:0 0 160px;height:12px;border:2px solid var(--ink);background:#fff}
+.microw .lvl i{display:block;height:100%;width:0;background:var(--neg)}
 
 /* lay */
 .lay{font-size:21px;line-height:1.7}

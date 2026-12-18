@@ -544,7 +544,7 @@ $('#clear').onclick = () => {
 };
 
 $('#home').onclick = e => {
-  e.preventDefault(); R.running = false; ACTIVE?.stop(); clearInterval(R.cd); if (clip) clip.pause();
+  e.preventDefault(); R.running = false; D.running = false; micOff(); ACTIVE?.stop(); clearInterval(R.cd); if (clip) clip.pause();
   stage('cover'); setOrder(''); setClock('pre-round', '0:00', '— wpm');
 };
 
@@ -629,17 +629,90 @@ $$('.modes button').forEach(b => b.onclick = () => {
   D.mode = b.dataset.m; dSetup();
 });
 $('#dw').oninput = e => { $('#dwv').textContent = e.target.value; $('#wpm').textContent = e.target.value + ' wpm'; };
-$('#dgo').onclick = () => {
-  dSetup(); D.running = true; $('#dgo').disabled = true; $('#breathe').disabled = false;
+// ---------- the mic: the drill listens to you ----------
+// nothing is recorded or sent. a tiny audio worklet tracks loudness on the audio clock,
+// counts syllable bursts (loudness peaks, then dips), and silence is your breath.
+// words = syllables / syllables-per-word of this card.
+const MIC = { on: false, stream: null, ctx: null, node: null, src: null, thr: .03, env: 0, syl: 0, quiet: 0 };
+const SPW = (() => {
+  const w = DRILL.split(' ');
+  return w.reduce((n, x) => n + Math.max(1, (x.toLowerCase().replace(/[^a-z]/g, '').replace(/e$/, '').match(/[aeiouy]+/g) || []).length), 0) / w.length;
+})();
+const SYL = `class Syl extends AudioWorkletProcessor {
+  constructor() { super(); this.env = 0; this.pk = 0; this.vl = 0; this.up = true; this.n = 0; this.thr = 9; this.last = 0; this.t = 0;
+    this.port.onmessage = e => { this.thr = e.data; this.n = 0; }; }
+  process(inp) {
+    const ch = inp[0] && inp[0][0]; if (!ch) return true;
+    let q = 0; for (let i = 0; i < ch.length; i++) q += ch[i] * ch[i];
+    const r = Math.sqrt(q / ch.length), dt = ch.length / sampleRate;
+    this.env += (r - this.env) * Math.min(1, dt / .025); this.t += dt;
+    if (this.up) {
+      if (this.env > this.pk) this.pk = this.env;
+      else if (this.env < this.pk * .72 && this.pk > this.thr * 1.3 && this.t - this.last > .07) { this.n++; this.last = this.t; this.up = false; this.vl = this.env; }
+    } else {
+      if (this.env < this.vl) this.vl = this.env;
+      else if (this.env > this.vl * 1.3 + .002) { this.up = true; this.pk = this.env; }
+    }
+    if ((Math.round(this.t / dt) & 7) === 0) this.port.postMessage([this.env, this.n]);
+    return true;
+  }
+}
+registerProcessor('syl', Syl);`;
+async function micOn(src) { // src: any AudioNode (for testing); default is the real mic
+  MIC.ctx = MIC.ctx || new (window.AudioContext || window.webkitAudioContext)();
+  await MIC.ctx.resume();
+  if (!MIC.loaded) { await MIC.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([SYL], { type: 'text/javascript' }))); MIC.loaded = true; }
+  if (!src) {
+    MIC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    src = MIC.ctx.createMediaStreamSource(MIC.stream);
+  }
+  MIC.src = src;
+  MIC.node = new AudioWorkletNode(MIC.ctx, 'syl');
+  MIC.node.port.onmessage = e => { MIC.env = e.data[0]; MIC.syl = e.data[1]; };
+  src.connect(MIC.node); MIC.node.connect(MIC.ctx.destination); // outputs silence; keeps it running
+  let sum = 0, n = 0; const t0 = performance.now(); // a second of room noise
+  while (performance.now() - t0 < 1000) { await new Promise(r => setTimeout(r, 30)); sum += MIC.env; n++; }
+  MIC.thr = Math.max(.012, sum / n * 3);
+  MIC.node.port.postMessage(MIC.thr);
+  Object.assign(MIC, { syl: 0, quiet: 0, on: true });
+}
+function micOff() {
+  MIC.stream?.getTracks().forEach(t => t.stop()); MIC.stream = null;
+  try { MIC.src?.disconnect(MIC.node); } catch {} MIC.node?.disconnect(); MIC.node?.port.close(); MIC.node = null; MIC.on = false;
+}
+function micStep() { // true while you're talking
+  $('#miclvl').style.width = Math.min(100, MIC.env / (MIC.thr * 4) * 100) + '%';
+  return MIC.env > MIC.thr;
+}
+function setMic() {
+  $('#dmic').setAttribute('aria-pressed', D.mic); $('#dmic').textContent = D.mic ? 'mic: on' : 'mic: off';
+  $('#microw').hidden = !D.mic;
+}
+$('#dmic').onclick = () => { if (D.running) return; D.mic = !D.mic; setMic(); };
+$('#dgo').onclick = async () => {
+  dSetup(); $('#dgo').disabled = true;
+  if (D.mic) {
+    $('#mtip').textContent = 'stay quiet for a second. measuring the room…';
+    try { await micOn(); $('#mtip').textContent = 'go. read it out loud. stop talking to breathe.'; }
+    catch { D.mic = false; setMic(); toast('no mic'); $('#mtip').textContent = TIPS[D.mode]; }
+  }
+  D.running = true; D.last = 0; D.t0 = performance.now(); $('#breathe').disabled = D.mic;
   D.raf = requestAnimationFrame(dtick);
 };
 function dtick(t) {
   if (!D.running) return;
   const dt = D.last ? Math.min(1000, t - D.last) : 0; D.last = t;
   D.left -= dt / 1000;
+  if (D.mic && MIC.on) {
+    if (micStep()) { MIC.quiet = 0; breath(false); }
+    else if ((MIC.quiet += dt) > 260) breath(true);
+    const el = (performance.now() - D.t0) / 60000;
+    if (el > .04) $('#wpm').textContent = Math.round(D.said / el) + ' wpm';
+  }
   if (D.breathing) D.air = Math.min(100, D.air + dt * .085);
   else {
-    D.pos += dt * +$('#dw').value / 60000;
+    if (D.mic && MIC.on) D.pos = Math.max(D.pos, MIC.syl / SPW); // your mouth is the highlighter
+    else D.pos += dt * +$('#dw').value / 60000;
     while (D.shown < Math.floor(D.pos) && D.shown < D.spans.length) {
       const s = D.spans[D.shown++];
       D.spans.forEach(x => x.classList.remove('now'));
@@ -670,8 +743,12 @@ document.addEventListener('keydown', e => { if (!$('#drill').hidden && e.code ==
 document.addEventListener('keyup', e => { if (!$('#drill').hidden && e.code === 'Space') breath(false); });
 function dEnd() {
   D.running = false; breath(false); $('#breathe').disabled = true; $('#dgo').disabled = false; $('#dgo').textContent = 'again · 20s';
-  const wpm = Math.round(D.said / 20 * 60);
-  const lines = [`<b>${D.said}</b> words the judge heard (${wpm} wpm real), <b>${D.lost}</b> lost to no air.`, `breaths: <b>${D.clean}</b> clean, <b>${D.gasp}</b> gasps.`];
+  const heard = D.mic && MIC.on; micOff();
+  const wpm = Math.round(D.said / ((performance.now() - D.t0) / 60000));
+  const lines = [heard
+    ? `your mouth: about <b>${wpm} wpm</b> (target ${$('#dw').value}). <b>${D.said}</b> words the judge heard, <b>${D.lost}</b> lost to no air.`
+    : `<b>${D.said}</b> words the judge heard (${wpm} wpm real), <b>${D.lost}</b> lost to no air.`, `breaths: <b>${D.clean}</b> clean, <b>${D.gasp}</b> gasps.`];
+  if (heard && wpm > +$('#dw').value + 20) lines.push('faster than the target. is every word still landing? enunciation first.');
   if (D.lost > 5) lines.push('you ran dry. breathe earlier, at every period, before you need it.');
   else if (D.gasp > D.clean) lines.push('you breathed mid-sentence a lot. plan breaths at punctuation.');
   else lines.push('clean. bump it 10 wpm, but only if every word still lands. enunciation first.');
@@ -681,7 +758,7 @@ $('#hear').onclick = () => { ACTIVE?.stop(); play('take'); };
 
 // ---------- payoff: re-flow the 2NR ----------
 $('#redoGo').onclick = () => {
-  D.running = false; unlock();
+  D.running = false; micOff(); unlock();
   for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col === '2nr') INK.splice(i, 1);
   for (let i = TYPED.length - 1; i >= 0; i--) if (TYPED[i].col === '2nr') TYPED.splice(i, 1);
   SPEECHES[3].segs.forEach(g => R.flowed.delete(g.id));
@@ -711,7 +788,7 @@ function layPrep() {
   $('#layballot').hidden = true; $('#split').hidden = true; $('#slowgo').disabled = false;
   $('#slowgo').textContent = 'play the 2NR at 350 wpm';
 }
-$('#toLay').onclick = () => { D.running = false; stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
+$('#toLay').onclick = () => { D.running = false; micOff(); stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
 $('#slowgo').onclick = () => {
   unlock();
   const ws = $$('#slow .w'); $('#slowgo').disabled = true;
