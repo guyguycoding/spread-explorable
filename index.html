@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@500;700&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body data-speed="0">
 <header id="bar">
@@ -23,7 +23,7 @@
   </div>
   <div class="ctl">
     <button id="clear" disabled title="Judges yell 'clear' when they can't understand. Slows the speaker for 4 seconds.">clear!</button>
-    <button id="sound" aria-pressed="true" title="Speak the tags out loud">sound</button>
+    <button id="sound" aria-pressed="true" title="read every word out loud">sound</button>
   </div>
 </header>
 
@@ -33,12 +33,29 @@
     <p class="kicker">a hack club explorable · ~5 min · sound on</p>
     <h1>spread<span>.</span></h1>
     <p class="lede">why policy debaters talk at <mark>350 words a minute</mark>, and how they do it.</p>
+    <div class="hook">
+      <p id="hookline" class="hookline">The 2AC dropped the childcare DA, and dropped arguments are true.</p>
+      <div class="hookrow"><button id="hookgo">▶ hear it at 150, then 350</button><span id="hookwpm" class="fine"></span></div>
+    </div>
     <div class="cover-body">
       <p>normal talking is around 150 words a minute. in policy debate people go 300, 400, faster. it sounds insane. it's a strategy.</p>
-      <p>you're about to judge a round. tap each <b class="tagdemo">tag</b> (the one-line claim before every card) as it flies past to write them on your flow. you only get to vote on what you wrote down.</p>
+      <p>you're about to judge a round. every card starts with a <b class="tagdemo">tag</b>, the one-line claim. it gets said once. write it on your flow, in its row, while it's still in the air. mouse, finger or pen. you only get to vote on what you wrote down.</p>
     </div>
-    <button class="go" id="start">start the round →</button>
-    <p class="fine">keys: <kbd>space</kbd> or <kbd>F</kbd> flows the newest tag.</p>
+    <button class="go" id="start">warm up, then the round →</button>
+  </section>
+
+  <!-- PRACTICE -->
+  <section id="practice" class="stage page" hidden>
+    <p class="kicker">warm up · 150 wpm</p>
+    <h2>find the tag by ear.</h2>
+    <p>two cards. each one is a claim (the tag) and then evidence. you only write the tag. listen for the short beat of silence before it. when you hear the claim, write a word or two in the box.</p>
+    <div class="pbox">
+      <div id="pstream" class="pstream" aria-live="off"></div>
+      <div id="ppad" class="ppad"><span>write here</span></div>
+    </div>
+    <p id="pfb" class="tip" aria-live="polite"></p>
+    <p id="pres" class="ballot-card" hidden></p>
+    <div class="drow"><button id="pgo" disabled>hear it again</button><button class="go" id="toRound" hidden>start the round →</button></div>
   </section>
 
   <!-- THE ROUND -->
@@ -65,15 +82,14 @@
     <hr>
     <p class="kicker">so why spread?</p>
     <h2>the arms race</h2>
-    <p>speech times are fixed. 8 minutes is 8 minutes. the only way to fit more arguments in is to say more words per second. and the other team has to answer <i>everything</i>, or it's a drop. drag the speeds.</p>
+    <p>speeches are a fixed length. more words a minute means more arguments, and every argument needs an answer or it's a drop. drag the 1NC.</p>
     <div class="arms">
-      <label>1NC speed <output id="negv">250</output> wpm<input type="range" id="neg" min="150" max="400" value="250" step="10"></label>
-      <label>2AC speed <output id="affv">150</output> wpm<input type="range" id="aff" min="150" max="400" value="150" step="10"></label>
+      <label>1NC speed <output id="negv">260</output> wpm<input type="range" id="neg" min="150" max="400" value="260" step="10"></label>
       <div id="dots" class="dots" aria-live="polite"></div>
       <p id="armsnote" class="note"></p>
-      <p class="fine">toy model: an argument costs about 150 words in an 8 minute 1NC. the 2AC spends 2 of its 8 minutes extending its own case, and an answer costs about the same as an argument.</p>
+      <p class="fine">toy model: an argument costs ~150 words. the 2AC spends 2 of its 8 minutes on its own case.</p>
     </div>
-    <p>so the aff speeds up to answer. so the neg speeds up to make more. repeat for 40 years and you get 350 wpm.</p>
+    <p>so the aff speeds up. so the neg speeds up. 40 years later: 350 wpm.</p>
     <button class="go" id="toDrill">your turn: give the 2AR →</button>
   </section>
 
@@ -102,6 +118,11 @@
       <b id="dclock">0:20</b>
     </div>
     <p id="dres" class="ballot-card" hidden></p>
+    <div class="ballot-card" id="redo"><p class="kicker">payoff</p>
+      <p>you've breathed, chewed a pen and read backwards. go back in. same 2NR, same 350.</p>
+      <button class="go" id="redoGo">re-flow the 2NR at 350 →</button>
+      <div id="redores" hidden><div id="redobars" class="bars"></div><p id="redonote" class="note"></p></div>
+    </div>
     <button class="go" id="toLay">replay the round for a lay judge →</button>
   </section>
 
@@ -121,14 +142,14 @@
     <h2>is speed a skill or a wall?</h2>
     <div class="sides">
       <div><h3 class="affc">for speed</h3>
-        <button class="pt">more arguments = deeper rounds. you test every part of the other team's case.</button>
-        <button class="pt">it rewards prep. you have to actually know your evidence to read it that fast.</button>
-        <button class="pt">it trains listening. good flowers catch everything, and that skill transfers.</button>
+        <p class="pt">more arguments = deeper rounds. you test every part of the other team's case.</p>
+        <p class="pt">it rewards prep. you have to actually know your evidence to read it that fast.</p>
+        <p class="pt">it trains listening. good flowers catch everything, and that skill transfers.</p>
       </div>
       <div><h3 class="negc">against speed</h3>
-        <button class="pt">it shuts people out. debaters with speech impediments or auditory processing differences get pushed out of the activity.</button>
-        <button class="pt">it's useless outside the round. no jury, boss or voter wants 350 wpm.</button>
-        <button class="pt">it wins on drops. you can beat a better argument because they ran out of time to say it.</button>
+        <p class="pt">it shuts people out. debaters with speech impediments or auditory processing differences get pushed out of the activity.</p>
+        <p class="pt">it's useless outside the round. no jury, boss or voter wants 350 wpm.</p>
+        <p class="pt">it wins on drops. you can beat a better argument because they ran out of time to say it.</p>
       </div>
     </div>
     <div class="vote">
@@ -149,6 +170,6 @@
   <p>made by lakshya khandelwal for <a href="https://explorables.hackclub.com">hack club explorables</a>. the topic and cards in this round are made up for the demo.</p>
   <p>speed numbers: <a href="https://en.wikipedia.org/wiki/Spreading_(debate)">spreading (debate), wikipedia</a> · <a href="https://modeldiplomat.com/learn/glossary/speed-reading-in-debate">speed reading in debate, model diplomat</a> · <a href="https://github.com/guyguycoding/spread-explorable">source</a> · MIT</p>
 </footer>
-<script src="script.js?v=5"></script>
+<script src="script.js?v=6"></script>
 </body>
 </html>

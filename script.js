@@ -10,7 +10,7 @@ const ROWS = [
 // cards are written for this demo. not real evidence.
 const SPEECHES = [
   { k: '1ac', side: 'aff', wpm: 160, real: '8:00', who: 'first affirmative constructive',
-    hint: 'the aff reads its case. this is about normal talking speed. warm up: the first line of each card is the tag. tap it to flow it.',
+    hint: 'the aff reads its case. about normal talking speed. when you hear a tag, write it in its row under 1AC.',
     segs: [
       { id: 'a1', row: 'plan', short: 'Plan: 4-day week', tag: 'Plan: the United States should adopt a four-day school week.',
         card: 'Schools run Monday to Thursday with slightly longer days. Fridays are off for every student in the country. Same hours of learning, one more day to breathe.' },
@@ -48,7 +48,7 @@ const SPEECHES = [
   { k: '2nr', side: 'neg', wpm: 350, real: '5:00', who: 'second negative rebuttal',
     hint: 'last neg speech. they go for whatever the aff dropped.',
     segs: [
-      { id: 'x1', row: 'cp', short: 'kick CP + K', tag: 'Kick the counterplan and the K. The round is the childcare DA.',
+      { id: 'x1', row: 'cp', alt: ['k', 'da'], short: 'kick CP + K', tag: 'Kick the counterplan and the K. The round is the childcare DA.',
         card: 'We are going for one thing. Everything else is gone. Look at your flow on the disadvantage.' },
       { id: 'x2', row: 'da', short: 'DA DROPPED. extend', tag: 'The 2AC dropped the childcare DA. Dropped arguments are true.',
         card: 'There is not one answer on childcare and not one answer on recession. They had a whole speech and said nothing. So the plan forces parents out of work and causes a recession, full stop.' },
@@ -57,7 +57,7 @@ const SPEECHES = [
     ] },
 ];
 const ALL = SPEECHES.flatMap(s => s.segs.map(g => ({ ...g, side: s.side, sp: s.k })));
-const CLIP = Object.fromEntries(ALL.map((g, i) => [g.id, 't' + (i + 1)]));
+const rowsOf = seg => [seg.row, ...(seg.alt || [])];
 const LOOK = [ // how the page itself speeds up, per speech
   { cs: 21, cop: 1, cblur: 0, clh: 1.6 },
   { cs: 18, cop: .82, cblur: 0, clh: 1.42 },
@@ -68,22 +68,13 @@ const GRACE = 22; // words after a tag ends before it's gone
 
 // ---------- shared bits ----------
 let sound = true;
-// Lakshya's cloned voice (Fish Audio). t1..t15 = the tags in speech order.
+// my cloned voice (Fish Audio): take.mp3 = my take, time.mp3 = "time."
 let clip = null;
-function play(name, rate = 1) {
+function play(name) {
   if (!sound) return;
   if (clip) clip.pause();
   clip = new Audio('audio/' + name + '.mp3');
-  clip.preservesPitch = true;
-  clip.playbackRate = Math.max(1, Math.min(2.5, rate));
   clip.play().catch(() => {});
-}
-function say(text, rate = 1) {
-  if (!sound || !('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.rate = Math.max(.8, Math.min(2, rate)); u.lang = 'en-US';
-  speechSynthesis.speak(u);
 }
 function toast(t) {
   const d = document.createElement('div'); d.className = 'toast'; d.textContent = t;
@@ -103,10 +94,233 @@ function setOrder(k) {
 }
 function setClock(who, t, wpm) { $('#who').textContent = who; $('#timer').textContent = t; $('#wpm').textContent = wpm; }
 
-$('#sound').onclick = e => { sound = !sound; e.currentTarget.setAttribute('aria-pressed', sound); if (!sound && clip) clip.pause(); };
+// ---------- the voice ----------
+// every word gets read out by the browser's voice. the text on screen follows the voice
+// word by word (onboundary). if a voice gives no word events, a timer paced off the
+// voice's measured speed fills in, and each chunk re-syncs when it ends.
+const VO = { ok: 'speechSynthesis' in window, list: [], k: { Samantha: 178, Daniel: 162 }, blocked: false }; // k = wpm at rate 1, measured in chrome on a mac
+function loadVoices() { VO.list = speechSynthesis.getVoices(); }
+if (VO.ok) { loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
+const PREF = {
+  aff: ['Samantha', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Zira', 'Google US English', 'Karen', 'Tessa'],
+  neg: ['Daniel', 'Microsoft Guy', 'Microsoft David', 'Google UK English Male', 'Alex', 'Rishi', 'Moira'],
+};
+function voiceFor(side) {
+  const en = VO.list.filter(v => /^en/i.test(v.lang));
+  for (const n of PREF[side] || PREF.aff) { const v = en.find(v => v.name.startsWith(n)); if (v) return v; }
+  return en.find(v => v.default) || en[0] || null;
+}
+function unlock() { // iOS only lets a page talk after a tap
+  if (!VO.ok) return;
+  const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u);
+}
+let ACTIVE = null;
+class Reader {
+  // words: array of strings. breaks: Set of indexes that start a new chunk.
+  // pause: Set of indexes with a short beat before them (tags).
+  constructor(o) { Object.assign(this, { breaks: new Set(), pause: new Set(), side: 'aff', rateMul: () => 1 }, o); this.pos = 0; this.tok = 0; this.n = 0; this.ms = 0; this.live = false; }
+  start(from = 0) { if (ACTIVE && ACTIVE !== this) ACTIVE.stop(); ACTIVE = this; this.pos = from; this.live = true; this.chunk(); }
+  halt() { this.tok++; clearInterval(this.iv); clearTimeout(this.to); clearTimeout(this.safe); if (VO.ok) speechSynthesis.cancel(); }
+  stop() { this.live = false; this.halt(); }
+  restart() { if (!this.live) return; this.halt(); this.chunk(); }
+  real() { return this.ms ? this.n / (this.ms / 60000) : 0; }
+  emit(i) { while (this.pos <= i && this.pos < this.words.length) this.onWord(this.pos++); }
+  chunk() {
+    if (!this.live) return;
+    if (this.pos >= this.words.length) { this.live = false; return this.onDone?.(); }
+    const a = this.pos; let b = a + 1;
+    while (b < this.words.length && !this.breaks.has(b)) b++;
+    const ws = this.words.slice(a, b), target = this.wpm * this.rateMul();
+    const tok = ++this.tok; let t0 = performance.now(), done = false;
+    const fin = (measure, rate, name) => {
+      if (tok !== this.tok || done) return; done = true;
+      clearInterval(this.iv); clearTimeout(this.to); clearTimeout(this.safe);
+      this.emit(b - 1);
+      const dt = performance.now() - t0; this.ms += dt; this.n += ws.length;
+      if (measure && ws.length >= 5) {
+        const got = ws.length / (dt / 60000) / rate, k = VO.k[name] || 175;
+        VO.k[name] = Math.max(80, Math.min(420, k * .4 + got * .6));
+      }
+      setTimeout(() => tok === this.tok && this.chunk(), this.pause.has(b) ? 220 : 30);
+    };
+    const timer = (wpm, hold) => {
+      clearInterval(this.iv);
+      this.iv = setInterval(() => {
+        if (tok !== this.tok) return clearInterval(this.iv);
+        if (this.pos < b - (hold ? 1 : 0)) this.onWord(this.pos++);
+        else if (!hold) fin(false);
+      }, 60000 / wpm);
+    };
+    this.onWord(this.pos++); // first word lands with the voice
+    const v = sound && VO.ok && !VO.blocked ? voiceFor(this.side) : null;
+    if (!v) { t0 = performance.now(); return timer(target, false); }
+    const k = VO.k[v.name] || 175, rate = Math.max(.5, Math.min(10, target / k));
+    const starts = []; let c = 0; ws.forEach(w => { starts.push(c); c += w.length + 1; });
+    const u = new SpeechSynthesisUtterance(ws.join(' '));
+    u.voice = v; u.lang = v.lang; u.rate = rate;
+    let bnd = false, began = false;
+    u.onstart = () => {
+      began = true; t0 = performance.now();
+      this.to = setTimeout(() => { if (!bnd && tok === this.tok) timer(rate * k, true); }, 450);
+    };
+    u.onboundary = e => {
+      if (tok !== this.tok || (e.name && e.name !== 'word')) return;
+      if (!bnd) { bnd = true; clearInterval(this.iv); }
+      let j = 0; while (j + 1 < starts.length && starts[j + 1] <= e.charIndex) j++;
+      this.emit(a + j);
+    };
+    u.onend = () => {
+      if (tok !== this.tok || done) return;
+      // a voice that "finishes" faster than any voice can talk is broken or muted: pace with the timer
+      if (performance.now() - t0 < ws.length / (target * 2.5) * 60000) {
+        VO.blocked = true; clearInterval(this.iv); clearTimeout(this.to); return timer(target, false);
+      }
+      fin(began, rate, v.name);
+    };
+    u.onerror = () => { if (tok !== this.tok || done) return; VO.blocked = true; clearInterval(this.iv); clearTimeout(this.to); timer(target, false); };
+    this.keep = u; // chrome drops events on utterances it garbage collects
+    speechSynthesis.speak(u);
+    setTimeout(() => { // speech blocked (autoplay rules): fall back to the timer for good
+      if (tok === this.tok && !began && !done) { VO.blocked = true; speechSynthesis.cancel(); t0 = performance.now(); timer(target, false); }
+    }, 1500);
+    this.safe = setTimeout(() => { if (tok === this.tok && !done) { speechSynthesis.cancel(); fin(false); } }, ws.length / target * 60000 * 3 + 5000);
+  }
+}
+const words = t => t.split(' ').filter(Boolean);
+
+$('#sound').onclick = e => {
+  sound = !sound; e.currentTarget.setAttribute('aria-pressed', sound);
+  if (!sound && clip) clip.pause();
+  if (!sound) VO.blocked = false;
+  ACTIVE?.restart();
+};
+
+// ---------- cover hook ----------
+const HOOK = $('#hookline').textContent;
+$('#hookline').innerHTML = words(HOOK).map(w => `<span>${w}</span>`).join(' ');
+$('#hookgo').onclick = () => {
+  unlock();
+  const sp = $$('#hookline span'), b = $('#hookgo'); b.disabled = true;
+  const run = (wpm, next) => {
+    sp.forEach(s => s.className = '');
+    $('#hookwpm').textContent = wpm + ' wpm';
+    const r = new Reader({ words: words(HOOK), wpm, side: 'neg',
+      onWord: i => { sp.forEach(s => s.classList.remove('now')); sp[i].classList.add('on', 'now'); },
+      onDone: () => setTimeout(next, 500) });
+    r.start();
+  };
+  run(150, () => run(350, () => { b.disabled = false; b.textContent = '▶ again'; $('#hookwpm').textContent = 'same words. half the time.'; }));
+};
+
+// ---------- ink ----------
+// flow by writing. every stroke is stored in px with the size of the box it was drawn in,
+// so it can be redrawn (scaled) on the ballot copy.
+const INK = [];
+const SIDE = Object.fromEntries(SPEECHES.map(s => [s.k, s.side]));
+function inkColor(col) { return SIDE[col] === 'neg' ? '#c42b2b' : '#2247c4'; }
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  const w = Math.round(r.width * d), h = Math.round(r.height * d);
+  if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; redraw(cv); }
+}
+function drawSeg(ctx, s, i, sc, d) {
+  const [x0, y0] = s.pts[Math.max(0, i - 1)], [x1, y1, p] = s.pts[i];
+  ctx.lineWidth = (0.9 + p * 3.2) * sc * d;
+  ctx.beginPath(); ctx.moveTo(x0 * sc * d, y0 * sc * d); ctx.lineTo(x1 * sc * d + (i ? 0 : .01), y1 * sc * d); ctx.stroke();
+}
+function redraw(cv) {
+  const ctx = cv.getContext('2d'), d = devicePixelRatio || 1;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  INK.filter(s => s.row === cv.dataset.row && s.col === cv.dataset.col).forEach(s => {
+    const sc = Math.min(1, cv.width / d / s.w, cv.height / d / s.h);
+    ctx.strokeStyle = s.color;
+    s.pts.forEach((_, i) => drawSeg(ctx, s, i, sc, d));
+  });
+}
+function inkPad(host, row, col, onStroke) { // onStroke(stroke, phase) — null = read only
+  const cv = document.createElement('canvas');
+  cv.className = 'ink'; cv.dataset.row = row; cv.dataset.col = col;
+  host.appendChild(cv);
+  if (!onStroke) { cv.classList.add('ro'); return cv; }
+  let cur = null;
+  const add = ev => {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+    const p = ev.pointerType === 'mouse' || !ev.pressure ? .5 : ev.pressure;
+    cur.pts.push([ev.clientX - r.left, ev.clientY - r.top, p]);
+    const ctx = cv.getContext('2d'); ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = cur.color;
+    drawSeg(ctx, cur, cur.pts.length - 1, 1, d);
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} fit(cv);
+    const r = cv.getBoundingClientRect();
+    cur = { row, col, pts: [], w: r.width, h: r.height, color: col === 'prac' ? '#1b1b1b' : inkColor(col) };
+    INK.push(cur); add(e); onStroke(cur, 'down');
+  });
+  cv.addEventListener('pointermove', e => { if (!cur) return; const evs = e.getCoalescedEvents?.(); (evs && evs.length ? evs : [e]).forEach(add); });
+  const up = () => { if (!cur) return; const s = cur; cur = null; onStroke(s, 'up'); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  return cv;
+}
+addEventListener('resize', () => $$('canvas.ink').forEach(fit));
+
+// ---------- practice ----------
+const PRAC = [
+  { tag: 'Fridays off give teens back an hour of sleep a night.',
+    card: 'Districts that switched saw students sleep in on Fridays and stay rested into the week. Rested students miss less school.' },
+  { tag: 'A four-day week saves districts money on buses and heat.',
+    card: 'One less day of driving and heating adds up across a year. That money can go back into paying teachers.' },
+];
+const P = { words: [], tagOf: [], live: -1, liveEnd: 0, got: new Set(), r: null };
+function practice() {
+  stage('practice'); setClock('warm up', '—', '150 wpm');
+  const box = $('#pstream'); box.innerHTML = ''; $('#pres').hidden = true; $('#toRound').hidden = true;
+  $('#pfb').textContent = '';
+  P.words = []; P.tagOf = []; P.got = new Set(); P.live = -1;
+  const breaks = new Set(), pause = new Set(), tagEnd = [];
+  PRAC.forEach((c, n) => {
+    breaks.add(P.words.length); if (n) pause.add(P.words.length);
+    words(c.tag).forEach(w => { P.words.push(w); P.tagOf.push(n); });
+    tagEnd[n] = P.words.length - 1;
+    breaks.add(P.words.length);
+    words(c.card).forEach(w => { P.words.push(w); P.tagOf.push(-1); });
+  });
+  const pad = $('#ppad'); pad.querySelector('canvas')?.remove();
+  for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col === 'prac') INK.splice(i, 1);
+  inkPad(pad, 'prac', 'prac', (s, ph) => {
+    if (ph !== 'down') return;
+    if (P.live >= 0) { if (!P.got.has(P.live)) { P.got.add(P.live); $('#pfb').textContent = 'got it. that was the tag.'; box.querySelectorAll('.t')[P.live]?.classList.add('flowed'); } }
+    else if (P.r?.live) $('#pfb').textContent = 'that\'s the evidence. wait for the next beat of silence.';
+  });
+  requestAnimationFrame(() => fit(pad.querySelector('canvas')));
+  $('#pgo').disabled = true;
+  P.r = new Reader({ words: P.words, breaks, pause, wpm: 150, side: 'aff',
+    onWord: i => {
+      box.querySelector('.now')?.classList.remove('now');
+      if (i && pause.has(i)) box.appendChild(Object.assign(document.createElement('span'), { className: 'gap' }));
+      const n = P.tagOf[i], s = Object.assign(document.createElement('span'), { className: 'w now', textContent: P.words[i] });
+      if (n >= 0) {
+        if (i === 0 || P.tagOf[i - 1] !== n) { box.appendChild(Object.assign(document.createElement('span'), { className: 't' })); P.live = n; P.liveEnd = tagEnd[n] + 10; }
+        const t = box.querySelectorAll('.t'); t[t.length - 1].append(s, ' ');
+      } else box.appendChild(s);
+      if (P.live >= 0 && i > P.liveEnd) P.live = -1;
+    },
+    onDone: () => {
+      P.live = -1; $('#pgo').disabled = false; $('#pgo').textContent = 'hear it again';
+      const n = P.got.size;
+      $('#pres').innerHTML = n === 2 ? '2/2. the beat of silence, then the claim. that\'s the whole trick. now it gets faster.'
+        : n ? `${n}/2. listen for the short pause. the sentence right after it is the tag.` : '0/2. listen for the short pause. the sentence right after it is the tag. write a word or two the second you hear it.';
+      $('#pres').hidden = false; $('#toRound').hidden = false;
+    } });
+  setTimeout(() => P.r.start(), 400);
+}
+$('#start').onclick = () => { unlock(); practice(); };
+$('#pgo').onclick = () => practice();
+$('#toRound').onclick = () => { P.r?.stop(); resetRound(); stage('round'); intro(0, false); };
 
 // ---------- flow grid ----------
-function buildFlow(el) {
+function buildFlow(el, live) {
   el.innerHTML = '';
   el.appendChild(Object.assign(document.createElement('div'), { className: 'hd rl', textContent: '' }));
   SPEECHES.forEach(s => {
@@ -121,8 +335,10 @@ function buildFlow(el) {
       const c = document.createElement('div');
       c.className = 'cell'; c.dataset.row = r; c.dataset.col = s.k;
       el.appendChild(c);
+      inkPad(c, r, s.k, live ? (st, ph) => inked(st, ph) : null);
     });
   });
+  requestAnimationFrame(() => el.querySelectorAll('canvas.ink').forEach(fit));
 }
 const cell = (el, row, col) => el.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
 function note(el, seg, cls = '') {
@@ -131,29 +347,36 @@ function note(el, seg, cls = '') {
   cell(el, seg.row, seg.sp).appendChild(d);
   return d;
 }
+// ink in a row while that row's tag is still live = you flowed it
+function inked(s) {
+  if (!R.running || s.col !== SPEECHES[R.i].k) return;
+  const tg = R.tags.find(t => t.state === 'live' && rowsOf(t.seg).includes(s.row));
+  if (tg) flow(tg);
+}
 
 // ---------- the round ----------
-const R = { i: 0, pos: 0, shown: 0, words: [], tags: [], raf: 0, last: 0, running: false, slowUntil: 0, clears: 2, flowed: new Set(), prep: 20, cd: 0, ended: false };
+const R = { i: 0, words: [], tags: [], breaks: null, pause: null, shown: 0, running: false, slowUntil: 0, clears: 2, flowed: new Set(), prep: 20, cd: 0, rd: null, real: {}, redo: false, first: null };
 const flowEl = $('#flow'), stream = $('#stream'), ov = $('#overlay');
 
 function resetRound() {
-  cancelAnimationFrame(R.raf); clearInterval(R.cd);
-  Object.assign(R, { i: 0, flowed: new Set(), prep: 20, running: false });
-  buildFlow(flowEl);
+  R.rd?.stop(); clearInterval(R.cd);
+  for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col !== 'prac') INK.splice(i, 1);
+  Object.assign(R, { i: 0, flowed: new Set(), prep: 20, running: false, real: {}, redo: false });
+  buildFlow(flowEl, true);
 }
 
 function prepare(i) {
   const sp = SPEECHES[i];
-  R.i = i; R.pos = 0; R.shown = 0; R.words = []; R.tags = []; R.clears = 2; R.ended = false; R.slowUntil = 0;
+  Object.assign(R, { i, shown: 0, words: [], tags: [], clears: 2, slowUntil: 0, breaks: new Set(), pause: new Set() });
   sp.segs.forEach((g, n) => {
     const seg = { ...g, side: sp.side, sp: sp.k };
-    if (n) R.words.push({ gap: true });
-    const start = R.words.length;
-    const tag = { seg, start, end: 0, el: null, state: 'wait' };
-    g.tag.split(' ').forEach(w => R.words.push({ w, tag }));
+    R.breaks.add(R.words.length); if (n) R.pause.add(R.words.length);
+    const tag = { seg, start: R.words.length, end: 0, el: null, state: 'wait' };
+    words(g.tag).forEach(w => R.words.push({ w, tag }));
     tag.end = R.words.length - 1;
     R.tags.push(tag);
-    g.card.split(' ').forEach(w => R.words.push({ w }));
+    R.breaks.add(R.words.length);
+    words(g.card).forEach(w => R.words.push({ w }));
   });
   stream.innerHTML = '';
   const L = LOOK[i]; document.body.dataset.speed = i;
@@ -161,27 +384,24 @@ function prepare(i) {
   st.setProperty('--cs', L.cs + 'px'); st.setProperty('--cop', L.cop); st.setProperty('--cblur', L.cblur + 'px'); st.setProperty('--clh', L.clh);
   $('#pside').textContent = sp.side; $('#pside').className = sp.side;
   $('#pname').textContent = sp.k.toUpperCase() + ' · ' + sp.who;
-  $('#phint').textContent = 'tap a tag to flow it · space/F';
+  $('#phint').textContent = 'write each tag in its row';
   $$('#flow .hd').forEach(h => h.classList.toggle('live', h.dataset.col === sp.k));
   $$('#flow .cell').forEach(c => c.classList.toggle('col-live', c.dataset.col === sp.k));
   setOrder(sp.k);
-  const secs = R.words.filter(w => !w.gap).length / sp.wpm * 60;
-  setClock(sp.k + ' · ' + sp.side, fmt(secs), sp.wpm + ' wpm');
-  // keep the live column in view
+  setClock(sp.k + ' · ' + sp.side, fmt(R.words.length / sp.wpm * 60), sp.wpm + ' wpm');
   const h = flowEl.querySelector(`.hd[data-col="${sp.k}"]`);
   const wrap = $('#flowwrap'); wrap.scrollLeft = Math.max(0, h.offsetLeft - (innerWidth < 700 ? 62 : 96) - 10);
 }
 
-function intro(i, auto) {
+function intro(i, auto, hint) {
   const sp = SPEECHES[i];
   prepare(i);
-  const realSecs = R.words.filter(w => !w.gap).length / sp.wpm * 60;
   ov.hidden = false;
   ov.innerHTML = `
     ${auto ? '<p class="meta time">TIME.</p>' : ''}
     <h3 class="${sp.side === 'aff' ? 'affc' : 'negc'}">${sp.k.toUpperCase()}: ${sp.who}</h3>
-    <p class="meta">${sp.side} · ${sp.wpm} wpm · real speech ${sp.real}, here ${fmt(realSecs)}</p>
-    <p>${sp.hint}</p>
+    <p class="meta">${sp.side} · ${sp.wpm} wpm · real speech ${sp.real}, here ${fmt(R.words.length / sp.wpm * 60)}</p>
+    <p>${hint || sp.hint}</p>
     <div class="row"><button class="go" id="ovgo">${auto ? 'start now' : 'start the ' + sp.k.toUpperCase()}</button>
     ${auto ? `<button id="ovprep">take prep (${R.prep}s left)</button><span class="meta" id="ovcd"></span>` : ''}</div>`;
   $('#ovgo').onclick = go;
@@ -205,72 +425,66 @@ function intro(i, auto) {
 
 function go() {
   clearInterval(R.cd);
-  ov.hidden = true;
-  R.running = true; R.last = 0;
+  if (ov.hidden && R.running) return;
+  ov.hidden = true; R.running = true;
   $('#clear').disabled = false; $('#clear').textContent = 'clear! ×2';
-  cancelAnimationFrame(R.raf); R.raf = requestAnimationFrame(tick);
-}
-
-function rate(t) { return SPEECHES[R.i].wpm * (t < R.slowUntil ? .7 : 1); }
-
-function tick(t) {
-  if (!R.running) return;
-  const dt = R.last ? Math.min(1000, t - R.last) : 0; R.last = t;
   const sp = SPEECHES[R.i];
-  R.pos += dt * rate(t) / 60000;
-  while (R.shown < R.words.length && R.shown < Math.floor(R.pos) + 1) show(R.shown++);
-  const total = R.words.length;
-  const left = Math.max(0, (total - R.pos) / sp.wpm * 60);
-  $('#timer').textContent = fmt(left);
-  $('#timer').classList.toggle('low', left < 5 && left > 0);
-  expire(R.shown - 1);
-  if (R.pos >= total + sp.wpm / 60 * 1.6) return endSpeech();
-  R.raf = requestAnimationFrame(tick);
+  R.rd = new Reader({ words: R.words.map(w => w.w), breaks: R.breaks, pause: R.pause, wpm: sp.wpm, side: sp.side,
+    rateMul: () => performance.now() < R.slowUntil ? .7 : 1,
+    onWord: show, onDone: () => setTimeout(endSpeech, 900) });
+  R.rd.start();
 }
 
 function show(i) {
   const w = R.words[i];
   stream.querySelector('.now')?.classList.remove('now');
-  if (w.gap) { stream.appendChild(Object.assign(document.createElement('span'), { className: 'gap' })); return; }
+  if (i && R.pause.has(i)) stream.appendChild(Object.assign(document.createElement('span'), { className: 'gap' }));
+  const s = Object.assign(document.createElement('span'), { className: 'w now', textContent: w.w });
   if (w.tag) {
     const tg = w.tag;
     if (i === tg.start) {
-      tg.el = document.createElement('button');
+      tg.el = document.createElement('span');
       tg.el.className = 't ' + tg.seg.side; tg.state = 'live';
-      tg.el.onclick = () => flow(tg);
-      tg.el.setAttribute('aria-label', 'flow: ' + tg.seg.tag);
       stream.appendChild(tg.el);
-      play(CLIP[tg.seg.id], SPEECHES[R.i].wpm / 140);
-    }
-    if (i !== tg.start) tg.el.append(' ');
-    tg.el.appendChild(Object.assign(document.createElement('span'), { className: 'w now', textContent: w.w }));
-  } else {
-    const s = document.createElement('span'); s.className = 'w now'; s.textContent = w.w;
-    stream.appendChild(s);
-  }
+    } else tg.el.append(' ');
+    tg.el.appendChild(s);
+  } else stream.appendChild(s);
   while (stream.children.length > 120) {
     const f = stream.firstChild;
     const tg = R.tags.find(t => t.el === f); if (tg && tg.state === 'live') gone(tg);
     f.remove();
   }
+  R.shown = i + 1;
+  expire(i);
+  const sp = SPEECHES[R.i], real = R.rd?.real();
+  $('#timer').textContent = fmt((R.words.length - R.shown) / (real || sp.wpm) * 60);
+  if (real) { $('#wpm').textContent = Math.round(real) + ' wpm'; $('#wpm').title = `target ${sp.wpm}, your browser's voice is really doing ${Math.round(real)}`; }
 }
 
 function expire(at) { R.tags.forEach(tg => { if (tg.state === 'live' && at - tg.end > GRACE) gone(tg); }); }
-function gone(tg) { tg.state = 'gone'; tg.el.classList.add('gone'); tg.el.disabled = true; }
+function gone(tg) { tg.state = 'gone'; tg.el.classList.add('gone'); }
 
 function flow(tg) {
   if (!tg || tg.state !== 'live') return;
-  tg.state = 'flowed'; tg.el.classList.add('flowed'); tg.el.disabled = true;
+  tg.state = 'flowed'; tg.el.classList.add('flowed');
   R.flowed.add(tg.seg.id);
-  note(flowEl, tg.seg);
 }
 
 function endSpeech() {
-  R.running = false; cancelAnimationFrame(R.raf);
+  if (!R.running) return;
+  R.running = false;
+  const sp = SPEECHES[R.i];
+  R.real[sp.k] = Math.round(R.rd.real());
   R.tags.forEach(tg => tg.state === 'live' && gone(tg));
-  $('#clear').disabled = true; $('#timer').classList.remove('low');
+  $('#clear').disabled = true;
   play('time');
-  if (SPEECHES[R.i].k === '2ac') markEmpty();
+  if (R.redo) {
+    ov.hidden = false;
+    ov.innerHTML = `<p class="meta time">TIME.</p><h3>that's the 2NR, again.</h3><div class="row"><button class="go" id="ovgo">see the difference →</button></div>`;
+    $('#ovgo').onclick = payoff; $('#ovgo').focus();
+    return;
+  }
+  if (sp.k === '2ac') markEmpty();
   if (R.i < SPEECHES.length - 1) intro(R.i + 1, true);
   else {
     ov.hidden = false;
@@ -280,10 +494,10 @@ function endSpeech() {
   }
 }
 
-function markEmpty() { // empty 2AC cell next to a flowed 1NC cell = looks like a drop
+const hasInk = (row, col) => INK.some(s => s.row === row && s.col === col);
+function markEmpty() { // empty 2AC cell next to a written-on 1NC cell = looks like a drop
   ROWS.forEach(([r]) => {
-    const a = cell(flowEl, r, '1nc'), b = cell(flowEl, r, '2ac');
-    if (a.children.length && !b.children.length) b.classList.add('empty-q');
+    if (hasInk(r, '1nc') && !hasInk(r, '2ac')) cell(flowEl, r, '2ac').classList.add('empty-q');
   });
 }
 
@@ -294,27 +508,21 @@ $('#clear').onclick = () => {
   $('#clear').disabled = !R.clears;
   $('#clear').classList.add('flash'); setTimeout(() => $('#clear').classList.remove('flash'), 4000);
   toast('CLEAR!');
-  $('#wpm').textContent = Math.round(rate(performance.now())) + ' wpm';
-  setTimeout(() => $('#wpm').textContent = SPEECHES[R.i].wpm + ' wpm', 4000);
+  R.rd.restart();
+  setTimeout(() => R.running && R.rd.restart(), 4050);
 };
 
-document.addEventListener('keydown', e => {
-  if ($('#round').hidden || !R.running) return;
-  if (e.code === 'Space' || e.key === 'f' || e.key === 'F') {
-    e.preventDefault();
-    const live = R.tags.filter(t => t.state === 'live');
-    flow(live[live.length - 1]);
-  }
-});
-
-$('#start').onclick = () => { resetRound(); stage('round'); intro(0, false); };
-$('#home').onclick = e => { e.preventDefault(); R.running = false; cancelAnimationFrame(R.raf); clearInterval(R.cd); if (clip) clip.pause(); stage('cover'); setOrder(''); setClock('pre-round', '0:00', '— wpm'); };
+$('#home').onclick = e => {
+  e.preventDefault(); R.running = false; ACTIVE?.stop(); clearInterval(R.cd); if (clip) clip.pause();
+  stage('cover'); setOrder(''); setClock('pre-round', '0:00', '— wpm');
+};
 
 // ---------- ballot ----------
 function ballot() {
   stage('ballot');
   setClock('rfd', '0:00', '');
   const f = R.flowed;
+  R.first = new Set(f);
   const da1 = f.has('n1') || f.has('n2');
   const ext = f.has('x2') || f.has('x3');
   let neg = false, why;
@@ -329,18 +537,20 @@ function ballot() {
   $('#rfd').innerHTML = `<p class="hand">${why}</p>${extra}`;
 
   // comprehension collapse, from your own flow
-  const rows = SPEECHES.map(s => { const n = s.segs.filter(g => f.has(g.id)).length; return { s, n, of: s.segs.length }; });
+  const rows = SPEECHES.map(s => ({ s, n: s.segs.filter(g => f.has(g.id)).length, of: s.segs.length }));
   $('#bars').innerHTML = rows.map(r => `<div class="bar"><span>${r.s.k.toUpperCase()} · ${r.s.wpm}</span><i data-w="${r.n / r.of * 100}"></i><span>${r.n}/${r.of}</span></div>`).join('');
   requestAnimationFrame(() => setTimeout(() => $$('#bars i').forEach(i => i.style.width = i.dataset.w + '%'), 60));
   const first = rows[0].n / rows[0].of, last = rows[3].n / rows[3].of;
-  $('#barnote').textContent = last < first
+  const real = SPEECHES.map(s => R.real[s.k]).every(Boolean) ? ` (your browser's voice really hit ${SPEECHES.map(s => R.real[s.k]).join(', ')} wpm.)` : '';
+  $('#barnote').textContent = (last < first
     ? `you caught ${Math.round(first * 100)}% at 160 wpm and ${Math.round(last * 100)}% at 350. that drop is exactly what the neg is betting on, for the other team and for you.`
-    : `you held on at 350 wpm. most new judges don't. real rounds are 8 minutes of this, times six speeches.`;
+    : `you held on at 350 wpm. most new judges don't. real rounds are 8 minutes of this, times six speeches.`) + real;
 
-  // copy of your flow
-  const copy = document.createElement('div'); copy.className = 'flow'; buildFlow(copy);
-  ALL.forEach(seg => { if (f.has(seg.id)) note(copy, seg); });
+  // copy of your flow: your ink, plus a small check for each tag it counted
+  const copy = document.createElement('div'); copy.className = 'flow';
   const fc = $('#flowcopy'); fc.innerHTML = ''; fc.appendChild(copy);
+  buildFlow(copy, false);
+  ALL.forEach(seg => { if (f.has(seg.id)) note(copy, seg, 'caught'); });
   $('#ghosts').checked = false;
   $('#ghosts').onchange = e => {
     copy.querySelectorAll('.ghost').forEach(n => n.remove());
@@ -351,16 +561,16 @@ function ballot() {
 
 // ---------- arms race ----------
 function arms() {
-  const neg = +$('#neg').value, aff = +$('#aff').value;
-  $('#negv').textContent = neg; $('#affv').textContent = aff;
-  const args = Math.floor(neg * 8 / 150), answers = Math.floor(aff * 6 / 150), drops = Math.max(0, args - answers);
+  const neg = +$('#neg').value;
+  $('#negv').textContent = neg;
+  const args = Math.floor(neg * 8 / 150), answers = 6, need = Math.ceil(args * 25 / 10) * 10;
   $('#dots').innerHTML = Array.from({ length: args }, (_, i) => i < answers ? '<b class="ans" title="answered">✓</b>' : '<b class="drop" title="dropped">!</b>').join('');
-  $('#armsnote').textContent = drops
-    ? `1NC: ${args} arguments. 2AC answers ${Math.min(args, answers)}. ${drops} drop${drops > 1 ? 's' : ''}, and every drop is a free argument for the 2NR.`
-    : `1NC: ${args} arguments. 2AC answers all of them. to keep up, the aff had to go ${aff} wpm.`;
+  $('#armsnote').textContent = args > answers
+    ? `${args} arguments. a 2AC at 150 wpm answers ${answers}. ${args - answers} dropped. to answer all ${args}, the 2AC needs ${need} wpm.`
+    : `${args} arguments. a 2AC at 150 wpm answers all of them. speed the 1NC up.`;
 }
-$('#neg').oninput = arms; $('#aff').oninput = arms;
-$('#toDrill').onclick = () => { stage('drill'); setClock('2ar · you', '0:20', $('#dw').value + ' wpm'); dSetup(); };
+$('#neg').oninput = arms;
+$('#toDrill').onclick = () => { stage('drill'); setClock('2ar · you', '0:20', $('#dw').value + ' wpm'); dSetup(); $('#redores').hidden = true; };
 
 // ---------- drill ----------
 const DRILL = 'Extend teachers. They never answered retention, so it is conceded. A school with no teachers teaches no one. Their recession is a guess; ours is a generation of kids. Even if you buy the DA, districts already run Friday programs, so parents are covered. Weigh it. Probability, magnitude, timeframe. We win all three. Vote aff.';
@@ -436,26 +646,55 @@ function dEnd() {
   else lines.push('clean. bump it 10 wpm, but only if every word still lands. enunciation first.');
   $('#dres').innerHTML = lines.join('<br>'); $('#dres').hidden = false;
 }
-$('#hear').onclick = () => play('take');
-$('#toLay').onclick = () => { D.running = false; stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
+$('#hear').onclick = () => { ACTIVE?.stop(); play('take'); };
+
+// ---------- payoff: re-flow the 2NR ----------
+$('#redoGo').onclick = () => {
+  D.running = false; unlock();
+  for (let i = INK.length - 1; i >= 0; i--) if (INK[i].col === '2nr') INK.splice(i, 1);
+  SPEECHES[3].segs.forEach(g => R.flowed.delete(g.id));
+  stage('round'); R.redo = true;
+  buildFlow(flowEl, true);
+  intro(3, false, 'same 2NR, same 350. you\'ve drilled since. write every tag you hear.');
+};
+function payoff() {
+  R.redo = false;
+  stage('drill');
+  const segs = SPEECHES[3].segs, of = segs.length;
+  const before = segs.filter(g => R.first?.has(g.id)).length, after = segs.filter(g => R.flowed.has(g.id)).length;
+  $('#redobars').innerHTML = [['before', before], ['after', after]].map(([l, n]) => `<div class="bar"><span>2NR ${l}</span><i data-w="${n / of * 100}"></i><span>${n}/${of}</span></div>`).join('');
+  requestAnimationFrame(() => setTimeout(() => $$('#redobars i').forEach(i => i.style.width = i.dataset.w + '%'), 60));
+  $('#redonote').textContent = (after > before
+    ? `${before} → ${after}. part of that is the drills. part is you knew what was coming. that counts too: good flowers know the arguments before they're read.`
+    : after === of ? `${of}/${of} both times. you can judge on the national circuit.`
+    : `${before} → ${after}. 350 is brutal. most debaters take a season to flow it clean.`);
+  $('#redores').hidden = false;
+  setTimeout(() => $('#redo').scrollIntoView({ block: 'center' }), 50);
+}
 
 // ---------- lay judge ----------
 const NR = SPEECHES[3].segs.map(g => g.tag + ' ' + g.card).join(' ');
 function layPrep() {
-  $('#slow').innerHTML = NR.split(' ').map(w => `<span class="w">${w}</span>`).join(' ');
+  $('#slow').innerHTML = words(NR).map(w => `<span class="w">${w}</span>`).join(' ');
   $('#layballot').hidden = true; $('#split').hidden = true; $('#slowgo').disabled = false;
   $('#slowgo').textContent = 'play the 2NR at 350 wpm';
 }
+$('#toLay').onclick = () => { D.running = false; stage('lay'); setClock('lay judge', '—', '350 wpm'); layPrep(); };
 $('#slowgo').onclick = () => {
-  const ws = $$('#slow .w'); let i = 0; $('#slowgo').disabled = true;
+  unlock();
+  const ws = $$('#slow .w'); $('#slowgo').disabled = true;
+  ws.forEach(w => w.classList.remove('on'));
   $('#slow').scrollIntoView({ block: 'center' });
-  const id = setInterval(() => {
-    if (i > 0) ws[i - 1].classList.remove('on');
-    if (i >= ws.length) { clearInterval(id); ws.forEach(w => w.classList.add('on')); $('#layballot').hidden = false; $('#split').hidden = false; $('#slowgo').disabled = false; $('#slowgo').textContent = 'play it again'; return; }
-    ws[i++].classList.add('on');
-  }, 60000 / 350);
+  const breaks = new Set(); let n = 0;
+  SPEECHES[3].segs.forEach(g => { breaks.add(n); n += words(g.tag).length; breaks.add(n); n += words(g.card).length; });
+  const r = new Reader({ words: words(NR), breaks, wpm: 350, side: 'neg',
+    onWord: i => { if (i) ws[i - 1].classList.remove('now'); ws[i].classList.add('on', 'now'); },
+    onDone: () => {
+      ws.forEach(w => w.classList.remove('now'));
+      $('#layballot').hidden = false; $('#split').hidden = false; $('#slowgo').disabled = false; $('#slowgo').textContent = 'play it again';
+    } });
+  r.start();
 };
-$$('.pt').forEach(b => b.onclick = () => b.classList.add('open'));
 $$('.vote button').forEach(b => b.onclick = () => {
   $$('.vote button').forEach(x => x.setAttribute('aria-pressed', x === b));
   $('#voteres').textContent = b.dataset.v === 'skill'
